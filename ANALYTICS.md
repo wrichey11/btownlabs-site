@@ -1,5 +1,12 @@
 # Bendword analytics
 
+> **Moved 2026-11-29:** the Bendword web game and the dashboard now live on puzlix.com
+> (`puzlix.com/bendword`, `puzlix.com/stats/bendword`, repo `wrichey11/puzlix-site`). This site keeps
+> `POST /api/e` because the iOS app still sends its events here; both sites write to the same
+> `bendword-analytics` database. `btownlabs.com/bendword` now hands visitors (and their saved
+> streaks) over to puzlix.com, and `/stats/bendword` redirects there. Retire `/api/e` after an app
+> update points the app at `puzlix.com/api/bw/e`.
+
 Anonymous gameplay counts for the web game and the iOS app, stored in Cloudflare D1 and
 shown on a private dashboard. No user IDs, IP addresses, or device identifiers are stored.
 

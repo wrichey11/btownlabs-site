@@ -8,7 +8,6 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        bendword: fileURLToPath(new URL('./bendword/index.html', import.meta.url)),
       },
     },
   },
