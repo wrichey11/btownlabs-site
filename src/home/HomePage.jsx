@@ -28,7 +28,7 @@ const accentWords = new Set(["real", "solutions."]);
 
 const navLinks = [
   ["/kidneyos", "KidneyOS"],
-  ["/bendword", "Bendword"],
+  ["https://puzlix.com/bendword", "Bendword"],
   ["#services", "Services"],
   ["#process", "Process"],
   ["#about", "About"],
@@ -201,7 +201,7 @@ export default function HomePage() {
             <span className="text-[22px] font-semibold text-white">Explore KidneyOS →</span>
           </a>
           <a
-            href="/bendword"
+            href="https://puzlix.com/bendword"
             className="bt-reveal flex flex-col gap-1.5 rounded-3xl border border-[#187DDF]/30 p-7 transition hover:border-[#187DDF]/60"
             style={{ "--d": 1, background: "linear-gradient(160deg, rgba(24,125,223,0.14), rgba(24,125,223,0.02))" }}
           >
