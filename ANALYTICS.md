@@ -59,3 +59,20 @@ npx wrangler pages dev   # with a temporary wrangler.toml that binds DB and sets
 
 The web game doesn't send events from localhost unless `window.bendwordAnalyticsForce = true`.
 The app doesn't send from Debug builds unless the scheme sets `BENDWORD_ANALYTICS=1`.
+
+# The Daily Case analytics (added 2026-12-04)
+
+Anonymous pilot counts for btownlabs.com/daily-case (case set A) and /daily-case/b (case set B).
+
+| Piece | Path |
+| --- | --- |
+| Event collector | `functions/api/dc.js` → `POST /api/dc` |
+| Stats API (needs `STATS_KEY`) | `functions/api/dc-stats.js` → `GET /api/dc-stats?days=30` |
+| Dashboard | `public/daily-case-stats/index.html` → `/daily-case-stats` |
+| Table | `migrations/0002_dc_events.sql` (`dc_events`, created automatically on first event) |
+
+Uses the same `DB` binding and `STATS_KEY` secret as the Bendword setup above, so no new Cloudflare
+setup is needed if those exist. Events: `intro`, `start`, `finish` (first call: best or not, clues
+opened, whether the deciding clue was opened, seconds), `next` ("Play next case" tapped) and `replay`.
+No IDs of any kind. Nothing is sent from localhost unless `window.dailyCaseAnalyticsForce = true`.
+Add `?src=name` to a tester link to tell groups apart on the dashboard.

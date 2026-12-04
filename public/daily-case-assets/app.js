@@ -8,19 +8,48 @@
  *   /daily-case/cases      case list
  *   /daily-case/<case-id>  a case (or its reveal, once a choice is locked in)
  *
- * Progress lives in localStorage under "dailycase.v1", per case:
+ * Case sets (for A/B tests): set A lives at /daily-case/..., set B at /daily-case/b/... with the same
+ * routes underneath. /daily-case/a/... is an alias for set A. Each set has its own case data,
+ * saved progress and analytics label, so a tester only ever sees the set their link points to.
+ *
+ * Progress lives in localStorage ("dailycase.v1" for set A, "dailycase.b.v1" for set B), per case:
  *   opened       evidence IDs opened in the current run, in order
  *   choice       choice ID locked in for the current run (null while investigating)
  *   first        { choiceId, opened, at }: the first submitted call. Replays never change it.
  *   completedAt  time of the first submitted call
  *   replays      how many times the player restarted the case after finishing it
+ *   startedAt    when the player first saw the case (for time-to-decide)
+ *
+ * Analytics: anonymous events go to POST /api/dc (functions/api/dc.js). No IDs of any kind.
+ *   intro   first-visit intro shown          start   a case seen for the first time
+ *   finish  first call locked in             next    "Play next case" tapped
+ *   replay  a finished case restarted
  */
 (function () {
   "use strict";
 
-  var CASES = window.DAILY_CASES || [];
-  var BASE = "/daily-case";
-  var STORE_KEY = "dailycase.v1";
+  var SETS = {
+    a: {
+      id: "a", base: "/daily-case", key: "dailycase.v1", cases: window.DAILY_CASES || [],
+      pitch: "like a buyer at your door, a surprise text or a too-good price"
+    },
+    b: {
+      id: "b", base: "/daily-case/b", key: "dailycase.b.v1", cases: window.DAILY_CASES_B || [], large: true,
+      pitch: "like a phone call from family, a warning on your computer or a text from your bank"
+    }
+  };
+
+  // Pick the set from the address once, at load. Links inside the page stay within it.
+  var SET = (function () {
+    var m = location.pathname.match(/^\/daily-case\/(a|b)(?=\/|$)/);
+    if (m && m[1] === "a") history.replaceState(null, "", location.pathname.replace(/^\/daily-case\/a/, "/daily-case") + location.search);
+    return m && m[1] === "b" ? SETS.b : SETS.a;
+  })();
+  var CASES = SET.cases;
+  var BASE = SET.base;
+  var STORE_KEY = SET.key;
+  if (SET.large) document.documentElement.classList.add("large");
+  document.querySelectorAll("[data-href]").forEach(function (a) { a.setAttribute("href", BASE + a.getAttribute("data-href")); });
   var app = document.getElementById("app");
   var live = document.getElementById("live");
 
@@ -45,6 +74,27 @@
   }
 
   function peek(id) { return store.cases[id] || null; }
+
+  // ---------- analytics ----------
+
+  var SRC = (function () {
+    var q = new URLSearchParams(location.search).get("src");
+    if (q) return q;
+    try { return document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : ""; } catch { return ""; }
+  })();
+
+  function track(event, c, idx, extra) {
+    var local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(location.hostname);
+    if (local && !window.dailyCaseAnalyticsForce) return;
+    var body = { e: event, set: SET.id };
+    if (c) { body.c = c.id; body.n = idx + 1; }
+    if (SRC && (event === "intro" || event === "start")) body.src = SRC;
+    for (var k in extra) body[k] = extra[k];
+    try {
+      fetch("/api/dc", { method: "POST", body: JSON.stringify(body), keepalive: true, headers: { "content-type": "application/json" } })
+        .catch(function () {});
+    } catch { /* old browser: skip */ }
+  }
 
   // ---------- helpers ----------
 
@@ -138,7 +188,7 @@
     slug = decodeURIComponent(slug.split("/")[0] || "");
 
     if (!slug || slug === "index.html") {
-      if (Object.keys(store.cases).length === 0) { renderIntro(); return after(moveFocus, "Welcome"); }
+      if (Object.keys(store.cases).length === 0) { renderIntro(); track("intro"); return after(moveFocus, "Welcome"); }
       var n = nextUnfinished();
       if (n === -1) return go(BASE + "/cases", true);
       return go(pathFor(CASES[n].id), true);
@@ -172,7 +222,12 @@
 
   function renderCase(idx) {
     var c = CASES[idx];
-    var r = peek(c.id) || { opened: [], choice: null };
+    if (!peek(c.id)) {
+      rec(c.id).startedAt = Date.now();
+      save();
+      track("start", c, idx);
+    }
+    var r = peek(c.id);
     var opened = r.opened || [];
 
     var ev = c.evidence.map(function (e) {
@@ -261,6 +316,13 @@
       if (!rr.first) {
         rr.first = { choiceId: choiceId, opened: rr.opened.slice(), at: Date.now() };
         rr.completedAt = rr.first.at;
+        track("finish", c, idx, {
+          best: choiceId === c.bestChoiceId ? 1 : 0,
+          choice: choiceId,
+          clues: rr.opened.length,
+          decisive: c.decisiveEvidenceIds.every(function (id) { return rr.opened.indexOf(id) !== -1; }) ? 1 : 0,
+          secs: rr.startedAt ? Math.round((rr.first.at - rr.startedAt) / 1000) : null
+        });
       }
       save();
       renderReveal(idx);
@@ -314,7 +376,7 @@
           '<p class="kicker">Up next · Case ' + (idx + 2) + "</p>" +
           '<h2 id="next-title">' + fmt(next.title) + "</h2>" +
           "<p>" + fmt(next.teaser) + "</p>" +
-          '<a class="btn primary" href="' + pathFor(next.id) + '" data-nav>Play next case</a>' +
+          '<a class="btn primary" id="play-next" href="' + pathFor(next.id) + '" data-nav>Play next case</a>' +
         "</section>"
       : '<section class="next" aria-labelledby="next-title">' +
           '<h2 id="next-title">That’s every case for now</h2>' +
@@ -356,7 +418,11 @@
         "</p>" +
       "</article>";
 
+    var nextBtn = app.querySelector("#play-next");
+    if (nextBtn) nextBtn.addEventListener("click", function () { track("next", c, idx); });
+
     app.querySelector("#replay").addEventListener("click", function () {
+      track("replay", c, idx);
       var rr = rec(c.id);
       rr.opened = [];
       rr.choice = null;
@@ -380,7 +446,7 @@
       '<article class="wrap intro">' +
         '<p class="kicker">A short mystery game from Btown Labs</p>' +
         "<h1>Investigate. Decide. Find out.</h1>" +
-        '<p class="lede">Each case drops you into an everyday situation, like a buyer at your door, a surprise text or a too-good price. ' +
+        '<p class="lede">Each case drops you into an everyday situation, ' + esc(SET.pitch) + '. ' +
           "Look at the evidence, make the call, and see what really happened.</p>" +
         '<a class="btn primary big" href="' + target + '" data-nav>' + cta + "</a>" +
         '<p class="facts"><span>' + CASES.length + " cases</span><span>About a minute each</span><span>Free, no sign-up</span></p>" +
@@ -409,7 +475,7 @@
 
   function status(c) {
     var r = peek(c.id);
-    if (!r || (!r.first && r.opened.length === 0 && !r.choice)) return { text: "Not started", cls: "new" };
+    if (!r || (!r.first && r.opened.length === 0 && !r.choice)) return { text: r ? "Opened, no clues yet" : "Not started", cls: r ? "progress" : "new" };
     if (!r.first) return { text: "In progress · " + r.opened.length + " of " + c.evidence.length + " clues opened", cls: "progress" };
     var best = r.first.choiceId === c.bestChoiceId;
     return { text: best ? "✓ Solved · first call was the best call" : "✓ Solved · first call wasn’t the best call", cls: "done" };
