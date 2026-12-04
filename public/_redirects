@@ -1,6 +1,6 @@
 /stats/bendword  https://puzlix.com/stats/bendword  301
 /bendword/puzzles/*  https://puzlix.com/bendword/puzzles/:splat  301
 /bendword  /bendword/index.html  200
-/daily-case  /daily-case/index.html  200
-/daily-case/*  /daily-case/index.html  200
+/daily-case  /daily-case/  200
+/daily-case/*  /daily-case/  200
 /*    /index.html   200
