@@ -28,13 +28,13 @@
     try {
       var s = JSON.parse(localStorage.getItem(STORE_KEY));
       if (s && s.cases) return s;
-    } catch (e) { /* private mode or bad JSON: start fresh */ }
+    } catch { /* private mode or bad JSON: start fresh */ }
     return { v: 1, cases: {} };
   }
   var store = load();
 
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* storage full or blocked */ }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch { /* storage full or blocked */ }
   }
 
   function rec(id) {
@@ -177,8 +177,9 @@
         '<h3 class="ev-h"><button type="button" class="ev-btn" aria-expanded="' + isOpen + '" aria-controls="ev-' + esc(e.id) + '">' +
           '<span class="ev-icon" aria-hidden="true">' + (ICONS[e.kind] || "📄") + "</span>" +
           '<span class="ev-text"><span class="ev-label">' + fmt(e.label) + "</span>" +
-            (e.summary ? '<span class="ev-sum">' + fmt(e.summary) + "</span>" : "") + "</span>" +
-          '<span class="ev-state">' + (isOpen ? "✓ Opened" : "Tap to open") + "</span>" +
+            (e.summary ? '<span class="ev-sum">' + fmt(e.summary) + "</span>" : "") +
+            '<span class="ev-state">' + (isOpen ? "✓ Opened" : "Tap to open") + "</span></span>" +
+          '<span class="ev-chev" aria-hidden="true"></span>' +
         "</button></h3>" +
         '<div class="ev-body" id="ev-' + esc(e.id) + '"' + (isOpen ? "" : " hidden") + ">" + renderBody(e.body) + "</div>" +
       "</li>";
