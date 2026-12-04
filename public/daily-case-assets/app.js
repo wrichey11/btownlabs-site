@@ -1,7 +1,8 @@
 /*
  * The Daily Case: case player.
  *
- * Routes (all served by /daily-case/index.html, see public/_redirects):
+ * Routes (all served by /daily-case/index.html, see public/_redirects). Scripts and styles live in
+ * /daily-case-assets/ because Cloudflare applies the /daily-case/* rewrite even to files that exist.
  *   /daily-case            new players land in case 1; returning players resume their next unfinished case
  *   /daily-case/cases      case list
  *   /daily-case/<case-id>  a case (or its reveal, once a choice is locked in)
