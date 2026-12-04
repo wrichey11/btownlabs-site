@@ -3,7 +3,8 @@
  *
  * Routes (all served by /daily-case/index.html, see public/_redirects). Scripts and styles live in
  * /daily-case-assets/ because Cloudflare applies the /daily-case/* rewrite even to files that exist.
- *   /daily-case            new players land in case 1; returning players resume their next unfinished case
+ *   /daily-case            first visit: intro page; returning players resume their next unfinished case
+ *   /daily-case/how-to-play  the intro page, any time
  *   /daily-case/cases      case list
  *   /daily-case/<case-id>  a case (or its reveal, once a choice is locked in)
  *
@@ -137,10 +138,12 @@
     slug = decodeURIComponent(slug.split("/")[0] || "");
 
     if (!slug || slug === "index.html") {
+      if (Object.keys(store.cases).length === 0) { renderIntro(); return after(moveFocus, "Welcome"); }
       var n = nextUnfinished();
       if (n === -1) return go(BASE + "/cases", true);
       return go(pathFor(CASES[n].id), true);
     }
+    if (slug === "how-to-play") { renderIntro(); return after(moveFocus, "How to play"); }
     if (slug === "cases") { renderList(); return after(moveFocus, "All cases"); }
 
     var idx = findCase(slug);
@@ -365,6 +368,43 @@
     });
   }
 
+  // ---------- intro ----------
+
+  function renderIntro() {
+    var n = nextUnfinished();
+    var started = Object.keys(store.cases).length > 0;
+    var target = n === -1 ? BASE + "/cases" : pathFor(CASES[n].id);
+    var cta = !started ? "Start case 1" : n === -1 ? "See all cases" : "Continue with case " + (n + 1);
+
+    app.innerHTML =
+      '<article class="wrap intro">' +
+        '<p class="kicker">A short mystery game from Btown Labs</p>' +
+        "<h1>Investigate. Decide. Find out.</h1>" +
+        '<p class="lede">Each case drops you into an everyday situation, like a buyer at your door, a surprise text or a too-good price. ' +
+          "Look at the evidence, make the call, and see what really happened.</p>" +
+        '<a class="btn primary big" href="' + target + '" data-nav>' + cta + "</a>" +
+        '<p class="facts"><span>' + CASES.length + " cases</span><span>About a minute each</span><span>Free, no sign-up</span></p>" +
+
+        '<h2 id="how">How to play</h2>' +
+        '<ol class="steps">' +
+          '<li><span class="step-n" aria-hidden="true">1</span><div><p class="step-t">Read the situation</p><p>A short scene and a decision you need to make.</p></div></li>' +
+          '<li><span class="step-n" aria-hidden="true">2</span><div><p class="step-t">Open the evidence</p><p>Tap a receipt, a message or an account screen to look inside. Open any of them, in any order.</p></div></li>' +
+          '<li><span class="step-n" aria-hidden="true">3</span><div><p class="step-t">Make the call</p><p>Pick one of three actions whenever you’re ready, then lock it in.</p></div></li>' +
+          '<li><span class="step-n" aria-hidden="true">4</span><div><p class="step-t">See what happened</p><p>Find out how it played out, which clue settled it, and one thing worth remembering.</p></div></li>' +
+        "</ol>" +
+
+        "<h2>Good to know</h2>" +
+        '<ul class="notes">' +
+          "<li><strong>Clues are free.</strong> Opening evidence never costs you anything. The challenge is judging what it means.</li>" +
+          "<li><strong>Your first call counts.</strong> You can replay any case to try another route, but your first answer stays on record.</li>" +
+          "<li><strong>Progress stays on this device.</strong> There’s no account. Close the page and pick up where you left off.</li>" +
+        "</ul>" +
+
+        '<a class="btn primary" href="' + target + '" data-nav>' + cta + "</a>" +
+        '<p class="secondary-link"><a href="' + BASE + '/cases" data-nav>See all cases</a></p>' +
+      "</article>";
+  }
+
   // ---------- case list ----------
 
   function status(c) {
@@ -390,7 +430,8 @@
       '<article class="wrap list">' +
         (notice ? '<p class="notice" role="status">' + esc(notice) + "</p>" : "") +
         "<h1>All cases</h1>" +
-        "<p>Investigate an everyday situation, make the call, and find out what happened. Each case takes about a minute.</p>" +
+        "<p>Investigate an everyday situation, make the call, and find out what happened. Each case takes about a minute. " +
+          '<a href="' + BASE + '/how-to-play" data-nav>How to play</a></p>' +
         '<ol class="cases">' + items + "</ol>" +
         '<div class="reset">' +
           '<button type="button" class="btn ghost small" id="reset">Clear progress on this device</button>' +
