@@ -1,0 +1,413 @@
+/*
+ * The Daily Case: case player.
+ *
+ * Routes (all served by /daily-case/index.html, see public/_redirects):
+ *   /daily-case            new players land in case 1; returning players resume their next unfinished case
+ *   /daily-case/cases      case list
+ *   /daily-case/<case-id>  a case (or its reveal, once a choice is locked in)
+ *
+ * Progress lives in localStorage under "dailycase.v1", per case:
+ *   opened       evidence IDs opened in the current run, in order
+ *   choice       choice ID locked in for the current run (null while investigating)
+ *   first        { choiceId, opened, at }: the first submitted call. Replays never change it.
+ *   completedAt  time of the first submitted call
+ *   replays      how many times the player restarted the case after finishing it
+ */
+(function () {
+  "use strict";
+
+  var CASES = window.DAILY_CASES || [];
+  var BASE = "/daily-case";
+  var STORE_KEY = "dailycase.v1";
+  var app = document.getElementById("app");
+  var live = document.getElementById("live");
+
+  // ---------- storage ----------
+
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(STORE_KEY));
+      if (s && s.cases) return s;
+    } catch (e) { /* private mode or bad JSON: start fresh */ }
+    return { v: 1, cases: {} };
+  }
+  var store = load();
+
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* storage full or blocked */ }
+  }
+
+  function rec(id) {
+    if (!store.cases[id]) store.cases[id] = { opened: [], choice: null, first: null, completedAt: null, replays: 0 };
+    return store.cases[id];
+  }
+
+  function peek(id) { return store.cases[id] || null; }
+
+  // ---------- helpers ----------
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  // Escape, then allow **bold**.
+  function fmt(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"); }
+
+  function findCase(id) {
+    for (var i = 0; i < CASES.length; i++) if (CASES[i].id === id) return i;
+    return -1;
+  }
+
+  function choiceById(c, id) {
+    for (var i = 0; i < c.choices.length; i++) if (c.choices[i].id === id) return c.choices[i];
+    return null;
+  }
+
+  function evidenceById(c, id) {
+    for (var i = 0; i < c.evidence.length; i++) if (c.evidence[i].id === id) return c.evidence[i];
+    return null;
+  }
+
+  function paragraphs(x) {
+    var list = Array.isArray(x) ? x : [x];
+    return list.map(function (p) { return "<p>" + fmt(p) + "</p>"; }).join("");
+  }
+
+  var ICONS = {
+    receipt: "🧾", account: "📱", message: "💬", email: "✉️", web: "🔎"
+  };
+
+  function renderBody(body) {
+    var blocks = Array.isArray(body) ? body : [body];
+    return blocks.map(function (b) {
+      if (typeof b === "string") return "<p>" + fmt(b) + "</p>";
+      if (b.heading) return '<p class="blk-h">' + fmt(b.heading) + "</p>";
+      if (b.note) return '<p class="blk-note">' + fmt(b.note) + "</p>";
+      if (b.rows) {
+        return '<dl class="rows">' + b.rows.map(function (r) {
+          return '<div class="row' + (r.total ? " total" : "") + '"><dt>' + fmt(r.label) + "</dt><dd>" + fmt(r.value) + "</dd></div>";
+        }).join("") + "</dl>";
+      }
+      if (b.chat) {
+        return '<ol class="chat">' + b.chat.map(function (m) {
+          var who = m.from === "you" ? "You" : (m.name || "Them");
+          return '<li class="msg ' + (m.from === "you" ? "you" : "them") + '">' +
+            '<span class="meta">' + esc(who) + (m.time ? " · " + esc(m.time) : "") + "</span>" +
+            '<span class="bubble">' + fmt(m.text) + "</span></li>";
+        }).join("") + "</ol>";
+      }
+      return "";
+    }).join("");
+  }
+
+  function announce(msg) {
+    live.textContent = "";
+    setTimeout(function () { live.textContent = msg; }, 30);
+  }
+
+  function focusHeading() {
+    var h = app.querySelector("h1");
+    window.scrollTo(0, 0);
+    if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
+  }
+
+  // ---------- routing ----------
+
+  function pathFor(id) { return BASE + "/" + id; }
+
+  function go(path, replace) {
+    if (replace) history.replaceState(null, "", path); else history.pushState(null, "", path);
+    route(true);
+  }
+
+  function nextUnfinished() {
+    for (var i = 0; i < CASES.length; i++) {
+      var r = peek(CASES[i].id);
+      if (!r || !r.first) return i;
+    }
+    return -1;
+  }
+
+  function route(moveFocus) {
+    var path = location.pathname.replace(/\/+$/, "");
+    var slug = path.indexOf(BASE) === 0 ? path.slice(BASE.length).replace(/^\//, "") : "";
+    slug = decodeURIComponent(slug.split("/")[0] || "");
+
+    if (!slug || slug === "index.html") {
+      var n = nextUnfinished();
+      if (n === -1) return go(BASE + "/cases", true);
+      return go(pathFor(CASES[n].id), true);
+    }
+    if (slug === "cases") { renderList(); return after(moveFocus, "All cases"); }
+
+    var idx = findCase(slug);
+    if (idx === -1) { renderList("We couldn’t find that case. Here are all the cases."); return after(moveFocus, "Case not found"); }
+
+    var r = peek(CASES[idx].id);
+    if (r && r.choice) renderReveal(idx); else renderCase(idx);
+    after(moveFocus, CASES[idx].title);
+  }
+
+  function after(moveFocus, title) {
+    document.title = title + " · The Daily Case";
+    if (moveFocus) focusHeading();
+  }
+
+  // Same-site links marked data-nav stay in the app.
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[data-nav]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    go(a.getAttribute("href"));
+  });
+  window.addEventListener("popstate", function () { route(true); });
+
+  // ---------- case screen ----------
+
+  function renderCase(idx) {
+    var c = CASES[idx];
+    var r = peek(c.id) || { opened: [], choice: null };
+    var opened = r.opened || [];
+
+    var ev = c.evidence.map(function (e) {
+      var isOpen = opened.indexOf(e.id) !== -1;
+      return '<li class="ev' + (isOpen ? " is-opened" : "") + '" data-ev="' + esc(e.id) + '">' +
+        '<h3 class="ev-h"><button type="button" class="ev-btn" aria-expanded="' + isOpen + '" aria-controls="ev-' + esc(e.id) + '">' +
+          '<span class="ev-icon" aria-hidden="true">' + (ICONS[e.kind] || "📄") + "</span>" +
+          '<span class="ev-text"><span class="ev-label">' + fmt(e.label) + "</span>" +
+            (e.summary ? '<span class="ev-sum">' + fmt(e.summary) + "</span>" : "") + "</span>" +
+          '<span class="ev-state">' + (isOpen ? "✓ Opened" : "Tap to open") + "</span>" +
+        "</button></h3>" +
+        '<div class="ev-body" id="ev-' + esc(e.id) + '"' + (isOpen ? "" : " hidden") + ">" + renderBody(e.body) + "</div>" +
+      "</li>";
+    }).join("");
+
+    var choices = c.choices.map(function (ch) {
+      return '<label class="choice"><input type="radio" name="call" value="' + esc(ch.id) + '"><span>' + fmt(ch.label) + "</span></label>";
+    }).join("");
+
+    var first = r.first ? choiceById(c, r.first.choiceId) : null;
+
+    app.innerHTML =
+      '<article class="wrap case">' +
+        '<p class="kicker">Case ' + (idx + 1) + " of " + CASES.length + "</p>" +
+        "<h1>" + fmt(c.title) + "</h1>" +
+        (first ? '<p class="replay-note">Replay. Your first call stays on record: “' + fmt(first.label) + "”</p>" : "") +
+        '<p class="headline">' + fmt(c.headline) + "</p>" +
+        '<div class="opening">' + paragraphs(c.opening) + "</div>" +
+
+        '<section class="evidence" aria-labelledby="ev-title">' +
+          '<h2 id="ev-title">Evidence</h2>' +
+          '<p class="ev-count" id="ev-count"></p>' +
+          '<ul class="ev-list">' + ev + "</ul>" +
+        "</section>" +
+
+        '<section class="decide" aria-labelledby="call-title">' +
+          '<h2 id="call-title">Make the call</h2>' +
+          '<form id="call-form" novalidate>' +
+            '<fieldset><legend class="prompt">' + fmt(c.decisionPrompt) + "</legend>" + choices + "</fieldset>" +
+            '<button type="submit" class="btn primary" id="lock" disabled>Lock in my call</button>' +
+            '<p class="hint" id="lock-hint">Pick one to continue. You can make the call whenever you’re ready.</p>' +
+          "</form>" +
+        "</section>" +
+      "</article>";
+
+    updateCount(c);
+
+    app.querySelectorAll(".ev-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var li = btn.closest(".ev");
+        var id = li.getAttribute("data-ev");
+        var body = li.querySelector(".ev-body");
+        var expanded = btn.getAttribute("aria-expanded") === "true";
+        btn.setAttribute("aria-expanded", String(!expanded));
+        body.hidden = expanded;
+        if (!expanded) {
+          var rr = rec(c.id);
+          if (rr.opened.indexOf(id) === -1) {
+            rr.opened.push(id);
+            save();
+            li.classList.add("is-opened");
+            updateCount(c);
+            announce(evidenceById(c, id).label + " opened.");
+          }
+        }
+        li.querySelector(".ev-state").textContent = expanded ? "✓ Opened · tap to show" : "✓ Opened · tap to hide";
+      });
+      // Restore the label for already-open cards.
+      if (btn.getAttribute("aria-expanded") === "true") btn.querySelector(".ev-state").textContent = "✓ Opened · tap to hide";
+    });
+
+    var form = app.querySelector("#call-form");
+    var lock = app.querySelector("#lock");
+    var hint = app.querySelector("#lock-hint");
+    form.addEventListener("change", function () {
+      lock.disabled = !form.call.value;
+      hint.textContent = form.call.value ? "You can still open more evidence first." : hint.textContent;
+    });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var choiceId = form.call.value;
+      if (!choiceId) return;
+      var rr = rec(c.id);
+      rr.choice = choiceId;
+      if (!rr.first) {
+        rr.first = { choiceId: choiceId, opened: rr.opened.slice(), at: Date.now() };
+        rr.completedAt = rr.first.at;
+      }
+      save();
+      renderReveal(idx);
+      after(true, c.title);
+    });
+  }
+
+  function updateCount(c) {
+    var r = peek(c.id);
+    var n = r ? r.opened.length : 0;
+    var el = app.querySelector("#ev-count");
+    if (el) el.textContent = n + " of " + c.evidence.length + " opened. Open as many as you like, in any order. There’s no penalty.";
+  }
+
+  // ---------- reveal screen ----------
+
+  function renderReveal(idx) {
+    var c = CASES[idx];
+    var r = peek(c.id);
+    var chosen = choiceById(c, r.choice);
+    var best = choiceById(c, c.bestChoiceId);
+    var isBest = r.choice === c.bestChoiceId;
+    var isReplay = r.replays > 0 && r.first;
+    var firstChoice = r.first ? choiceById(c, r.first.choiceId) : null;
+
+    var decisive = c.decisiveEvidenceIds.map(function (id) {
+      var e = evidenceById(c, id);
+      if (!e) return "";
+      var saw = r.opened.indexOf(id) !== -1;
+      return '<li class="ev is-opened decisive">' +
+        '<p class="ev-h static"><span class="ev-icon" aria-hidden="true">' + (ICONS[e.kind] || "📄") + "</span>" +
+          '<span class="ev-text"><span class="ev-label">' + fmt(e.label) + "</span></span></p>" +
+        '<p class="saw ' + (saw ? "yes" : "no") + '">' + (saw ? "✓ You opened this before deciding." : "✗ You didn’t open this before deciding. Here’s what it showed.") + "</p>" +
+        '<div class="ev-body">' + renderBody(e.body) + "</div>" +
+      "</li>";
+    }).join("");
+
+    var others = c.choices.filter(function (ch) { return ch.id !== r.choice; }).map(function (ch) {
+      return '<li><p class="other-label">' + (ch.id === c.bestChoiceId ? "★ Best call: " : "") + fmt(ch.label) + "</p><p>" + fmt(ch.feedback) + "</p></li>";
+    }).join("");
+
+    var allEvidence = c.evidence.map(function (e) {
+      return '<li class="ev is-opened"><p class="ev-h static"><span class="ev-icon" aria-hidden="true">' + (ICONS[e.kind] || "📄") + "</span>" +
+        '<span class="ev-text"><span class="ev-label">' + fmt(e.label) + "</span></span></p>" +
+        '<div class="ev-body">' + renderBody(e.body) + "</div></li>";
+    }).join("");
+
+    var next = CASES[idx + 1];
+    var nextHtml = next
+      ? '<section class="next" aria-labelledby="next-title">' +
+          '<p class="kicker">Up next · Case ' + (idx + 2) + "</p>" +
+          '<h2 id="next-title">' + fmt(next.title) + "</h2>" +
+          "<p>" + fmt(next.teaser) + "</p>" +
+          '<a class="btn primary" href="' + pathFor(next.id) + '" data-nav>Play next case</a>' +
+        "</section>"
+      : '<section class="next" aria-labelledby="next-title">' +
+          '<h2 id="next-title">That’s every case for now</h2>' +
+          "<p>Thanks for playing. You can revisit any case from the list.</p>" +
+          '<a class="btn primary" href="' + BASE + '/cases" data-nav>See all cases</a>' +
+        "</section>";
+
+    app.innerHTML =
+      '<article class="wrap reveal">' +
+        '<p class="kicker">Case ' + (idx + 1) + " of " + CASES.length + " · What happened</p>" +
+        "<h1>" + fmt(c.title) + "</h1>" +
+
+        '<div class="verdict ' + (isBest ? "best" : "miss") + '">' +
+          '<p class="verdict-tag"><span aria-hidden="true">' + (isBest ? "★" : "◆") + "</span> " + (isBest ? "Best call" : "Not the best call") + "</p>" +
+          '<p class="your-call"><span class="lbl">Your call:</span> ' + fmt(chosen.label) + "</p>" +
+          "<p>" + fmt(chosen.feedback) + "</p>" +
+          (isBest ? "" : '<p class="best-was"><span class="lbl">Best call:</span> ' + fmt(best.label) + "</p>") +
+        "</div>" +
+
+        (isReplay ? '<p class="replay-note">This was a replay. Your first call stays on record: “' + fmt(firstChoice.label) + "”" +
+          (r.first.choiceId === c.bestChoiceId ? " (best call)." : ".") + "</p>" : "") +
+
+        "<h2>What happened</h2>" + paragraphs(c.outcome) +
+
+        '<h2>The evidence that settles it</h2>' +
+        "<p>" + fmt(c.whyDecisive) + "</p>" +
+        '<ul class="ev-list">' + decisive + "</ul>" +
+
+        '<div class="takeaway"><h2>Remember</h2><p>' + fmt(c.takeaway) + "</p></div>" +
+
+        '<details class="more"><summary>Why the other choices fell short</summary><ul class="others">' + others + "</ul></details>" +
+        '<details class="more"><summary>Review all the evidence</summary><ul class="ev-list">' + allEvidence + "</ul></details>" +
+
+        nextHtml +
+
+        '<p class="secondary">' +
+          '<button type="button" class="btn ghost" id="replay">Replay this case</button>' +
+          '<a class="btn ghost" href="' + BASE + '/cases" data-nav>All cases</a>' +
+        "</p>" +
+      "</article>";
+
+    app.querySelector("#replay").addEventListener("click", function () {
+      var rr = rec(c.id);
+      rr.opened = [];
+      rr.choice = null;
+      rr.replays = (rr.replays || 0) + 1;
+      save();
+      renderCase(idx);
+      after(true, c.title);
+      announce("Replay started. Your first call stays on record.");
+    });
+  }
+
+  // ---------- case list ----------
+
+  function status(c) {
+    var r = peek(c.id);
+    if (!r || (!r.first && r.opened.length === 0 && !r.choice)) return { text: "Not started", cls: "new" };
+    if (!r.first) return { text: "In progress · " + r.opened.length + " of " + c.evidence.length + " clues opened", cls: "progress" };
+    var best = r.first.choiceId === c.bestChoiceId;
+    return { text: best ? "✓ Solved · first call was the best call" : "✓ Solved · first call wasn’t the best call", cls: "done" };
+  }
+
+  function renderList(notice) {
+    var items = CASES.map(function (c, i) {
+      var s = status(c);
+      return '<li class="case-item ' + s.cls + '"><a href="' + pathFor(c.id) + '" data-nav>' +
+        '<span class="num">Case ' + (i + 1) + "</span>" +
+        '<span class="t">' + fmt(c.title) + "</span>" +
+        '<span class="teaser">' + fmt(c.teaser) + "</span>" +
+        '<span class="st">' + esc(s.text) + "</span>" +
+      "</a></li>";
+    }).join("");
+
+    app.innerHTML =
+      '<article class="wrap list">' +
+        (notice ? '<p class="notice" role="status">' + esc(notice) + "</p>" : "") +
+        "<h1>All cases</h1>" +
+        "<p>Investigate an everyday situation, make the call, and find out what happened. Each case takes about a minute.</p>" +
+        '<ol class="cases">' + items + "</ol>" +
+        '<div class="reset">' +
+          '<button type="button" class="btn ghost small" id="reset">Clear progress on this device</button>' +
+          '<p class="hint" id="reset-hint" hidden>This erases every case’s saved progress and first calls on this device. ' +
+            '<button type="button" class="btn danger small" id="reset-yes">Yes, clear it</button> ' +
+            '<button type="button" class="btn ghost small" id="reset-no">Keep it</button></p>' +
+        "</div>" +
+      "</article>";
+
+    var hint = app.querySelector("#reset-hint");
+    app.querySelector("#reset").addEventListener("click", function () { hint.hidden = false; app.querySelector("#reset-no").focus(); });
+    app.querySelector("#reset-no").addEventListener("click", function () { hint.hidden = true; app.querySelector("#reset").focus(); });
+    app.querySelector("#reset-yes").addEventListener("click", function () {
+      store = { v: 1, cases: {} };
+      save();
+      renderList("Progress cleared. Case 1 is ready for a new player.");
+      focusHeading();
+    });
+  }
+
+  route(false);
+})();
