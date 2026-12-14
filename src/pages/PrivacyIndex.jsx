@@ -69,7 +69,11 @@ export default function PrivacyIndex() {
           description="Cozy quilting puzzle game"
           link="/privacy/stitchsquare"
         />
-        
+        <AppLink
+          name="Unnecessary"
+          description="Because Life isn't complicated enough"
+          link="/privacy/unnecessary"
+        />
       </div>
 
       <hr style={styles.hr} />
