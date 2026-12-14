@@ -34,7 +34,7 @@ export default function App() {
         <Route path="/privacy/btownsolitaire" element={<PrivacyBtownSolitaire />} />
         <Route path="/privacy/twelveseams" element={<PrivacyTwelveSeams />} />
         <Route path="/privacy/stitchsquare" element={<PrivacyStitchSquare />} />
- <Route path="/privacy/unnecessary" element={<PrivacyUnnecessary/>} />
+ <Route path="/privacy/unnecessary" element={<PrivacyUnnecessary />} />
     </Routes>
   );
 }
