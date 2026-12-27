@@ -6,7 +6,7 @@ export default function PrivacyIndex() {
     <main style={styles.main}>
       <h1 style={styles.h1}>Btown Labs Privacy Policies</h1>
 
-      <p style={styles.updated}>Last updated: October 2026</p>
+      <p style={styles.updated}>Last updated: December 2026</p>
 
       <p style={styles.p}>
         Btown Labs builds simple, privacy-focused apps. Each app has its own
@@ -73,6 +73,11 @@ export default function PrivacyIndex() {
           name="Unnecessary"
           description="Because Life isn't complicated enough"
           link="/privacy/unnecessary"
+        />
+        <AppLink
+          name="Recallarium"
+          description="Memory palace training game"
+          link="/privacy/recallarium"
         />
       </div>
 
