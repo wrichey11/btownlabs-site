@@ -12,6 +12,7 @@ import PrivacyBtownSolitaire from "./pages/PrivacyBtownSolitaire";
 import PrivacyTwelveSeams from "./pages/PrivacyTwelveSeams";
 import PrivacyStitchSquare from "./pages/PrivacyStitchSquare";
 import PrivacyUnnecessary from "./pages/PrivacyUnnecessary";
+import PrivacyRecallarium from "./pages/PrivacyRecallarium";
 import HomePage from "./home/HomePage";
 
 export default function App() {
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="/privacy/twelveseams" element={<PrivacyTwelveSeams />} />
         <Route path="/privacy/stitchsquare" element={<PrivacyStitchSquare />} />
  <Route path="/privacy/unnecessary" element={<PrivacyUnnecessary />} />
+      <Route path="/privacy/recallarium" element={<PrivacyRecallarium />} />
     </Routes>
   );
 }
